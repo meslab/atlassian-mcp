@@ -15,7 +15,8 @@ fn handle(client: &Client, method: &str, params: &Value) -> Result<Value, (i64, 
         "initialize" => Ok(json!({
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "atlassian-mcp", "version": env!("CARGO_PKG_VERSION")}
+            "serverInfo": {"name": "atlassian-mcp", "version": env!("CARGO_PKG_VERSION")},
+            "instructions": tools::INSTRUCTIONS
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools::definitions()})),
@@ -37,6 +38,18 @@ fn handle(client: &Client, method: &str, params: &Value) -> Result<Value, (i64, 
 }
 
 fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--list-tools") => {
+            println!("{}", tools::markdown_table());
+            return;
+        }
+        Some("--version") => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        _ => {}
+    }
+
     let config = match Config::load() {
         Ok(config) => config,
         Err(message) => {
