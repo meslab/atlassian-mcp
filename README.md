@@ -108,3 +108,7 @@ The unit tests need no network. There is no automated live suite; to test agains
 - Treat the token as a secret. It has your account's full permissions, so rotate it if it is ever exposed (for example pasted into a chat).
 - `jira_add_attachment` uploads any local file path it is given. Review files for confidential content before attaching.
 - Deleting comments, links and pages (to trash) is possible through the tools; harnesses should confirm those with the user.
+
+## License
+
+MIT; see [LICENSE](LICENSE).
