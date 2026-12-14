@@ -1,5 +1,8 @@
 mod client;
 mod config;
+mod confluence;
+mod jira;
+mod markdown;
 mod tools;
 
 use client::Client;
