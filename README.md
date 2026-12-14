@@ -2,11 +2,36 @@
 
 A local [MCP](https://modelcontextprotocol.io) server for Jira and Confluence Cloud. It calls the Atlassian REST APIs directly with an API token stored on your machine; nothing is proxied through a third party.
 
+## Install
+
+Homebrew. macOS arm64 and Linux x86_64 get a prebuilt bottle; other platforms build from source and need `rust`:
+
+```bash
+brew install meslab/tap/atlassian-mcp
+atlassian-mcp --version
+```
+
+Prebuilt binary (macOS arm64): download the `.tar.gz` and its `.sha256` from the [releases page](https://github.com/meslab/atlassian-mcp/releases), then:
+
+```bash
+shasum -a 256 -c atlassian-mcp-v0.0.3-aarch64-apple-darwin.tar.gz.sha256
+tar -xzf atlassian-mcp-v0.0.3-aarch64-apple-darwin.tar.gz
+install -m 755 atlassian-mcp-v0.0.3-aarch64-apple-darwin/atlassian-mcp ~/.local/bin/
+```
+
+The binary is not signed or notarized. If macOS blocks a browser download, run `xattr -d com.apple.quarantine ~/.local/bin/atlassian-mcp`.
+
+From source:
+
+```bash
+cargo install --locked --path .
+```
+
+`atlassian-mcp --help` prints the usage, configuration and registration summary.
+
 ## Quick start
 
 ```bash
-cargo build --release
-
 mkdir -p ~/.config/atlassian-mcp
 cat > ~/.config/atlassian-mcp/config.json <<'EOF'
 {"site": "example.atlassian.net", "email": "you@example.com", "api_token": "<token>"}
@@ -14,7 +39,7 @@ EOF
 chmod 600 ~/.config/atlassian-mcp/config.json
 
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"atlassian_request","arguments":{"method":"GET","path":"/rest/api/3/myself"}}}' \
-  | ./target/release/atlassian-mcp
+  | atlassian-mcp
 ```
 
 Create the token at <https://id.atlassian.com/manage-profile/security/api-tokens>. Use a classic (unscoped) token: scoped tokens must go through the `api.atlassian.com` gateway, which this server does not use.
@@ -34,14 +59,16 @@ The credentials are read at startup and re-read once after a `401`, so a rotated
 OpenCode (`~/.config/opencode/opencode.json`):
 
 ```json
-{"mcp": {"atlassian": {"type": "local", "command": ["/path/to/atlassian-mcp/target/release/atlassian-mcp"], "enabled": true}}}
+{"mcp": {"atlassian": {"type": "local", "command": ["atlassian-mcp"], "enabled": true}}}
 ```
 
 Claude Code:
 
 ```bash
-claude mcp add atlassian -- /path/to/atlassian-mcp/target/release/atlassian-mcp
+claude mcp add --scope user atlassian -- atlassian-mcp
 ```
+
+If a harness cannot find the command on its `PATH`, use the absolute path from `command -v atlassian-mcp` (for Homebrew on Apple silicon, `/opt/homebrew/bin/atlassian-mcp`). Restart the harness after registering.
 
 The server sends short `instructions` on `initialize` (see `tools::INSTRUCTIONS`); harnesses that support them put them in the model's context automatically.
 

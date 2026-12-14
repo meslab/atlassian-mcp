@@ -1,6 +1,6 @@
 [package]
 name = "atlassian-mcp"
-version = "0.0.2"
+version = "0.0.3"
 edition = "2024"
 license = "MIT"
 description = "Local MCP server for Jira and Confluence Cloud using an API token"
