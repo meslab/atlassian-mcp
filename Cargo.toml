@@ -1,10 +1,16 @@
 [package]
 name = "atlassian-mcp"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2024"
+license = "MIT"
+description = "Local MCP server for Jira and Confluence Cloud using an API token"
 
 [dependencies]
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = "3"
+
+[profile.release]
+lto = true
+strip = true
