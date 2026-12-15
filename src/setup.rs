@@ -1,6 +1,8 @@
 use crate::client::Client;
 use crate::config::{Config, config_path, normalize_site};
+use crate::keychain;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 const TOKEN_URL: &str = "https://id.atlassian.com/manage-profile/security/api-tokens";
@@ -42,8 +44,8 @@ pub fn run() -> Result<Config, String> {
         validate(&config)?;
         match verify(&config) {
             Ok(name) => {
-                config.save_to(&path)?;
-                eprintln!("authenticated as {name}\nsaved {}", path.display());
+                let location = persist(&config, &path)?;
+                eprintln!("authenticated as {name}\nsaved {location}");
                 return Ok(config);
             }
             Err(message) if attempt < TOKEN_ATTEMPTS => {
@@ -53,6 +55,24 @@ pub fn run() -> Result<Config, String> {
         }
     }
     unreachable!("the loop returns on every attempt")
+}
+
+fn persist(config: &Config, path: &Path) -> Result<String, String> {
+    match keychain::store(&config.site, &config.email, &config.api_token) {
+        Ok(()) => {
+            Config {
+                api_token: String::new(),
+                ..config.clone()
+            }
+            .save_to(path)?;
+            Ok(format!("{} (token in the keychain)", path.display()))
+        }
+        Err(reason) => {
+            config.save_to(path)?;
+            eprintln!("keychain unavailable ({reason}); storing the token in the config file");
+            Ok(format!("{} (token in the file)", path.display()))
+        }
+    }
 }
 
 fn verify(config: &Config) -> Result<String, String> {
