@@ -1,7 +1,7 @@
-use serde::Deserialize;
-use std::{env, fs, path::PathBuf};
+use serde::{Deserialize, Serialize};
+use std::{env, fs, io::Write, path::Path, path::PathBuf};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Config {
     pub site: String,
     pub email: String,
@@ -16,27 +16,40 @@ pub fn config_path() -> PathBuf {
     PathBuf::from(home).join(".config/atlassian-mcp/config.json")
 }
 
+pub fn normalize_site(raw: &str) -> String {
+    raw.trim()
+        .trim_start_matches("https://")
+        .trim_end_matches('/')
+        .to_string()
+}
+
+pub fn needs_setup() -> bool {
+    Config::from_env().is_none() && !config_path().exists()
+}
+
 impl Config {
     pub fn load() -> Result<Self, String> {
-        let from_env = (
+        let mut config = match Self::from_env() {
+            Some(config) => config,
+            None => Self::from_file()?,
+        };
+        config.site = normalize_site(&config.site);
+        Ok(config)
+    }
+
+    fn from_env() -> Option<Self> {
+        match (
             env::var("ATLASSIAN_SITE"),
             env::var("ATLASSIAN_EMAIL"),
             env::var("ATLASSIAN_API_TOKEN"),
-        );
-        let mut config = match from_env {
-            (Ok(site), Ok(email), Ok(api_token)) => Config {
+        ) {
+            (Ok(site), Ok(email), Ok(api_token)) => Some(Config {
                 site,
                 email,
                 api_token,
-            },
-            _ => Self::from_file()?,
-        };
-        config.site = config
-            .site
-            .trim_start_matches("https://")
-            .trim_end_matches('/')
-            .to_string();
-        Ok(config)
+            }),
+            _ => None,
+        }
     }
 
     fn from_file() -> Result<Self, String> {
@@ -46,10 +59,42 @@ impl Config {
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         serde_json::from_str(&raw).map_err(|e| format!("invalid {}: {e}", path.display()))
     }
+
+    pub fn save_to(&self, path: &Path) -> Result<(), String> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        }
+        let body = serde_json::to_string_pretty(self).map_err(|e| e.to_string())? + "\n";
+        write_private(path, &body)
+    }
 }
 
 #[cfg(unix)]
-fn check_permissions(path: &std::path::Path) -> Result<(), String> {
+fn write_private(path: &Path, body: &str) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
+    file.write_all(body.as_bytes())
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+#[cfg(not(unix))]
+fn write_private(path: &Path, body: &str) -> Result<(), String> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
+    file.write_all(body.as_bytes())
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+#[cfg(unix)]
+fn check_permissions(path: &Path) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let mode = fs::metadata(path)
         .map_err(|e| format!("cannot stat {}: {e}", path.display()))?
@@ -67,6 +112,47 @@ fn check_permissions(path: &std::path::Path) -> Result<(), String> {
 }
 
 #[cfg(not(unix))]
-fn check_permissions(_: &std::path::Path) -> Result<(), String> {
+fn check_permissions(_: &Path) -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_site_strips_scheme_slash_and_whitespace() {
+        assert_eq!(
+            normalize_site(" https://maprium.atlassian.net/ "),
+            "maprium.atlassian.net"
+        );
+        assert_eq!(
+            normalize_site("example.atlassian.net"),
+            "example.atlassian.net"
+        );
+    }
+
+    #[test]
+    fn saved_config_round_trips_and_is_private() {
+        let dir = env::temp_dir().join(format!("atlassian-mcp-test-{}", std::process::id()));
+        let path = dir.join("config.json");
+        let _ = fs::remove_dir_all(&dir);
+        let config = Config {
+            site: "example.atlassian.net".into(),
+            email: "you@example.com".into(),
+            api_token: "token".into(),
+        };
+        config.save_to(&path).unwrap();
+        let loaded: Config = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(loaded.site, "example.atlassian.net");
+        assert_eq!(loaded.email, "you@example.com");
+        assert_eq!(loaded.api_token, "token");
+        #[cfg(unix)]
+        assert!(check_permissions(&path).is_ok());
+        assert!(
+            config.save_to(&path).is_err(),
+            "must not overwrite an existing file"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
