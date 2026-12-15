@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>atlassian-mcp</title>
+<meta name="description" content="A local MCP server for Jira and Confluence Cloud. Calls the Atlassian REST APIs directly with an API token stored on your machine.">
+<style>
+  :root { color-scheme: light dark; --fg: #1d1f23; --muted: #5b6270; --bg: #ffffff; --code: #f3f4f6; --line: #d9dce1; --accent: #0b57d0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e6e8eb; --muted: #9aa3b2; --bg: #14161a; --code: #1e2228; --line: #2e333c; --accent: #7ab2ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1 { font-size: 2.2rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1.4rem; margin-top: 2.5rem; border-bottom: 1px solid var(--line); padding-bottom: .3rem; }
+  p.lead { font-size: 1.1rem; color: var(--muted); margin-top: 0; }
+  a { color: var(--accent); }
+  code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); padding: .1em .35em; border-radius: 4px; }
+  pre { background: var(--code); padding: 1rem; border-radius: 6px; overflow-x: auto; }
+  pre code { background: none; padding: 0; font-size: .88rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+  th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .badges { margin: 1rem 0 0; }
+  .badges a { margin-right: .75rem; text-decoration: none; }
+  footer { margin-top: 3rem; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>atlassian-mcp</h1>
+  <p class="lead">A local <a href="https://modelcontextprotocol.io">MCP</a> server for Jira and Confluence Cloud. It calls the Atlassian REST APIs directly with an API token stored on your machine; nothing is proxied through a third party.</p>
+  <p class="badges">
+    <a href="https://github.com/meslab/atlassian-mcp">Source</a>
+    <a href="https://github.com/meslab/atlassian-mcp/releases">Releases</a>
+    <a href="https://github.com/meslab/atlassian-mcp/blob/main/LICENSE">MIT license</a>
+  </p>
+
+  <h2>Install</h2>
+  <p>Homebrew. macOS arm64 and Linux x86_64 get a prebuilt bottle; other platforms build from source and need <code>rust</code>.</p>
+<pre><code>brew install meslab/tap/atlassian-mcp
+atlassian-mcp --version</code></pre>
+  <p>From source:</p>
+<pre><code>cargo install --locked --path .</code></pre>
+
+  <h2>Quick start</h2>
+<pre><code>mkdir -p ~/.config/atlassian-mcp
+cat &gt; ~/.config/atlassian-mcp/config.json &lt;&lt;'EOF'
+{"site": "example.atlassian.net", "email": "you@example.com", "api_token": "&lt;token&gt;"}
+EOF
+chmod 600 ~/.config/atlassian-mcp/config.json
+
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"atlassian_request","arguments":{"method":"GET","path":"/rest/api/3/myself"}}}' \
+  | atlassian-mcp</code></pre>
+  <p>Create the token at <a href="https://id.atlassian.com/manage-profile/security/api-tokens">id.atlassian.com</a>. Use a classic (unscoped) token: scoped tokens must go through the <code>api.atlassian.com</code> gateway, which this server does not use.</p>
+
+  <h2>Configuration</h2>
+  <table>
+    <thead><tr><th>Source</th><th>Details</th></tr></thead>
+    <tbody>
+      <tr><td><code>~/.config/atlassian-mcp/config.json</code></td><td><code>{"site", "email", "api_token"}</code>. The server refuses to start if the file is readable by group or others.</td></tr>
+      <tr><td><code>ATLASSIAN_MCP_CONFIG</code></td><td>Path to an alternative config file.</td></tr>
+      <tr><td><code>ATLASSIAN_SITE</code>, <code>ATLASSIAN_EMAIL</code>, <code>ATLASSIAN_API_TOKEN</code></td><td>Override the file when all three are set.</td></tr>
+    </tbody>
+  </table>
+  <p>Credentials are read at startup and re-read once after a <code>401</code>, so a rotated token takes effect without restarting. Requests go only to <code>https://&lt;site&gt;</code>; <code>atlassian_request</code> rejects absolute URLs and protocol-relative paths.</p>
+
+  <h2>Registering with a harness</h2>
+  <p>OpenCode (<code>~/.config/opencode/opencode.json</code>):</p>
+<pre><code>{"mcp": {"atlassian": {"type": "local", "command": ["atlassian-mcp"], "enabled": true}}}</code></pre>
+  <p>Claude Code:</p>
+<pre><code>claude mcp add --scope user atlassian -- atlassian-mcp</code></pre>
+  <p>If a harness cannot find the command on its <code>PATH</code>, use the absolute path from <code>command -v atlassian-mcp</code>. Restart the harness after registering.</p>
+
+  <h2>Tools</h2>
+  <p>32 tools: 20 for Jira, 11 for Confluence, and one raw escape hatch.</p>
+  <table>
+    <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>jira_search</code></td><td>Search Jira issues with JQL</td></tr>
+      <tr><td><code>jira_get_issue</code></td><td>Get a Jira issue by key</td></tr>
+      <tr><td><code>jira_create_issue</code></td><td>Create a Jira issue</td></tr>
+      <tr><td><code>jira_edit_issue</code></td><td>Edit a Jira issue</td></tr>
+      <tr><td><code>jira_assign_issue</code></td><td>Assign a Jira issue</td></tr>
+      <tr><td><code>jira_transition_issue</code></td><td>Move an issue to a status by transition name</td></tr>
+      <tr><td><code>jira_add_comment</code></td><td>Add a markdown comment to a Jira issue</td></tr>
+      <tr><td><code>jira_get_comments</code></td><td>List comments on a Jira issue as plain text</td></tr>
+      <tr><td><code>jira_edit_comment</code></td><td>Replace the body of an existing comment</td></tr>
+      <tr><td><code>jira_delete_comment</code></td><td>Delete a comment</td></tr>
+      <tr><td><code>jira_list_projects</code></td><td>List Jira projects visible to the token</td></tr>
+      <tr><td><code>jira_get_create_meta</code></td><td>List issue types, or the fields of one issue type</td></tr>
+      <tr><td><code>jira_search_users</code></td><td>Find users by name or email fragment</td></tr>
+      <tr><td><code>jira_add_worklog</code></td><td>Log time on an issue</td></tr>
+      <tr><td><code>jira_get_worklogs</code></td><td>List worklogs on an issue</td></tr>
+      <tr><td><code>jira_list_link_types</code></td><td>List issue link types</td></tr>
+      <tr><td><code>jira_link_issues</code></td><td>Link two issues by link type</td></tr>
+      <tr><td><code>jira_delete_link</code></td><td>Delete an issue link by id</td></tr>
+      <tr><td><code>jira_get_changelog</code></td><td>Show the change history of an issue</td></tr>
+      <tr><td><code>jira_add_attachment</code></td><td>Attach a local file to an issue</td></tr>
+      <tr><td><code>confluence_list_spaces</code></td><td>List Confluence spaces</td></tr>
+      <tr><td><code>confluence_search</code></td><td>Search Confluence with CQL</td></tr>
+      <tr><td><code>confluence_get_page</code></td><td>Get a page (storage format body) by id</td></tr>
+      <tr><td><code>confluence_get_children</code></td><td>List the direct child pages of a page</td></tr>
+      <tr><td><code>confluence_create_page</code></td><td>Create a page in a space, optionally under a parent</td></tr>
+      <tr><td><code>confluence_update_page</code></td><td>Update a page's title and/or body</td></tr>
+      <tr><td><code>confluence_delete_page</code></td><td>Move a page to the space trash</td></tr>
+      <tr><td><code>confluence_add_comment</code></td><td>Add a footer comment to a page</td></tr>
+      <tr><td><code>confluence_get_comments</code></td><td>List footer comments on a page</td></tr>
+      <tr><td><code>confluence_add_labels</code></td><td>Add labels to a page</td></tr>
+      <tr><td><code>confluence_get_labels</code></td><td>List the labels on a page</td></tr>
+      <tr><td><code>atlassian_request</code></td><td>Raw call to any Atlassian REST path on the site</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Behaviour worth knowing</h2>
+  <ul>
+    <li><strong>Markdown input.</strong> Jira descriptions and comments and Confluence page bodies take markdown: headings, bold, italic, inline code, links, lists, quotes, fenced code, rules. Tables and nested lists are not supported. Confluence also accepts <code>format: "storage"</code> for raw XHTML.</li>
+    <li><strong>Bounded JQL.</strong> Jira rejects unbounded queries; include <code>project = X</code> or a date restriction.</li>
+    <li><strong>Search lag.</strong> New Jira issues appear in search after seconds, Confluence pages after minutes. Verify writes with a direct get.</li>
+    <li><strong>Link direction.</strong> <code>jira_link_issues</code> reads "from_key &lt;outward wording&gt; to_key".</li>
+    <li><strong>Concurrent Confluence edits.</strong> <code>confluence_update_page</code> retries on <code>409</code>, so it is last-write-wins.</li>
+    <li><strong>Trimmed output.</strong> Avatar URLs, <code>self</code> links and similar noise are removed from Jira responses.</li>
+  </ul>
+
+  <h2>Security</h2>
+  <ul>
+    <li>The token has your account's full permissions. Treat it as a secret and rotate it if exposed.</li>
+    <li><code>jira_add_attachment</code> uploads any local file path it is given. Review files for confidential content first.</li>
+    <li>Deletes (comments, links, pages to trash) are available through the tools; harnesses should confirm them with you.</li>
+  </ul>
+
+  <footer>MIT licensed. <a href="https://github.com/meslab/atlassian-mcp">github.com/meslab/atlassian-mcp</a></footer>
+</main>
+</body>
+</html>
