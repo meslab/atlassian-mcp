@@ -2,6 +2,7 @@ mod client;
 mod config;
 mod confluence;
 mod jira;
+mod keychain;
 mod markdown;
 mod setup;
 mod tools;
@@ -53,8 +54,10 @@ USAGE:
 
 CONFIGURATION:
     ~/.config/atlassian-mcp/config.json
-        {{\"site\": \"example.atlassian.net\", \"email\": \"you@example.com\", \"api_token\": \"...\"}}
+        {{\"site\": \"example.atlassian.net\", \"email\": \"you@example.com\"}}
         must not be readable by group or others (chmod 600).
+        on macOS the API token is read from the login keychain (service atlassian-mcp);
+        a \"api_token\" field in the file is still honoured when present.
     ATLASSIAN_MCP_CONFIG
         path of an alternative config file.
     ATLASSIAN_SITE, ATLASSIAN_EMAIL, ATLASSIAN_API_TOKEN

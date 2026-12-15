@@ -1,10 +1,12 @@
+use crate::keychain;
 use serde::{Deserialize, Serialize};
 use std::{env, fs, io::Write, path::Path, path::PathBuf};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct Config {
     pub site: String,
     pub email: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub api_token: String,
 }
 
@@ -34,6 +36,14 @@ impl Config {
             None => Self::from_file()?,
         };
         config.site = normalize_site(&config.site);
+        if config.api_token.is_empty() {
+            config.api_token = keychain::fetch(&config.site, &config.email).ok_or_else(|| {
+                format!(
+                    "no API token in the keychain or {}; run `atlassian-mcp --setup`",
+                    config_path().display()
+                )
+            })?;
+        }
         Ok(config)
     }
 
@@ -140,13 +150,18 @@ mod tests {
         let config = Config {
             site: "example.atlassian.net".into(),
             email: "you@example.com".into(),
-            api_token: "token".into(),
+            api_token: String::new(),
         };
         config.save_to(&path).unwrap();
-        let loaded: Config = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(
+            !raw.contains("api_token"),
+            "keychain-backed config holds no token"
+        );
+        let loaded: Config = serde_json::from_str(&raw).unwrap();
         assert_eq!(loaded.site, "example.atlassian.net");
         assert_eq!(loaded.email, "you@example.com");
-        assert_eq!(loaded.api_token, "token");
+        assert!(loaded.api_token.is_empty());
         #[cfg(unix)]
         assert!(check_permissions(&path).is_ok());
         assert!(
