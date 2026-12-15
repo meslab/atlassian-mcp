@@ -11,20 +11,11 @@ brew install meslab/tap/atlassian-mcp
 atlassian-mcp --version
 ```
 
-Prebuilt binary (macOS arm64): download the `.tar.gz` and its `.sha256` from the [releases page](https://github.com/meslab/atlassian-mcp/releases), then:
+From source, at the tag you want (`v0.1.0` is the latest release; the releases carry source archives only):
 
 ```bash
-shasum -a 256 -c atlassian-mcp-v0.0.3-aarch64-apple-darwin.tar.gz.sha256
-tar -xzf atlassian-mcp-v0.0.3-aarch64-apple-darwin.tar.gz
-install -m 755 atlassian-mcp-v0.0.3-aarch64-apple-darwin/atlassian-mcp ~/.local/bin/
-```
-
-The binary is not signed or notarized. If macOS blocks a browser download, run `xattr -d com.apple.quarantine ~/.local/bin/atlassian-mcp`.
-
-From source:
-
-```bash
-cargo install --locked --path .
+git clone --branch v0.1.0 --depth 1 https://github.com/meslab/atlassian-mcp
+cargo install --locked --path atlassian-mcp
 ```
 
 `atlassian-mcp --help` prints the usage, configuration and registration summary.

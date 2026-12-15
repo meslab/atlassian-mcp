@@ -42,8 +42,9 @@
   <p>Homebrew. macOS arm64 and Linux x86_64 get a prebuilt bottle; other platforms build from source and need <code>rust</code>.</p>
 <pre><code>brew install meslab/tap/atlassian-mcp
 atlassian-mcp --version</code></pre>
-  <p>From source:</p>
-<pre><code>cargo install --locked --path .</code></pre>
+  <p>From source, at the latest release (<code>v0.1.0</code>; the releases carry source archives only):</p>
+<pre><code>git clone --branch v0.1.0 --depth 1 https://github.com/meslab/atlassian-mcp
+cargo install --locked --path atlassian-mcp</code></pre>
 
   <h2>Quick start</h2>
 <pre><code>mkdir -p ~/.config/atlassian-mcp
