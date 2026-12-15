@@ -220,6 +220,12 @@ fn pick(value: &Value, keys: &[&str]) -> Value {
     Value::Object(picked)
 }
 
+fn slim_each(list: &Value, map: impl Fn(&Value) -> Value) -> Vec<Value> {
+    list.as_array()
+        .map(|items| items.iter().map(map).collect())
+        .unwrap_or_default()
+}
+
 fn search(client: &Client, args: &Value) -> Result<Value, String> {
     let fields = opt_str(args, "fields").unwrap_or("summary,status,assignee,issuetype");
     let max = opt_u64(args, "max_results", 50);
@@ -380,22 +386,15 @@ fn get_comments(client: &Client, args: &Value) -> Result<Value, String> {
         "{}/comment?maxResults={max}&orderBy=created",
         issue_path(args)?
     ))?;
-    let comments: Vec<Value> = data["comments"]
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|c| {
-                    json!({
-                        "id": c["id"],
-                        "author": c["author"]["displayName"],
-                        "created": c["created"],
-                        "updated": c["updated"],
-                        "body": adf_to_text(&c["body"]),
-                    })
-                })
-                .collect()
+    let comments = slim_each(&data["comments"], |c| {
+        json!({
+            "id": c["id"],
+            "author": c["author"]["displayName"],
+            "created": c["created"],
+            "updated": c["updated"],
+            "body": adf_to_text(&c["body"]),
         })
-        .unwrap_or_default();
+    });
     Ok(json!({"total": data["total"], "comments": comments}))
 }
 
@@ -430,14 +429,9 @@ fn list_projects(client: &Client, args: &Value) -> Result<Value, String> {
         path.push_str(&format!("&query={}", encode(query)));
     }
     let data = client.get(&path)?;
-    let projects: Vec<Value> = data["values"]
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|p| pick(p, &["id", "key", "name", "projectTypeKey", "style"]))
-                .collect()
-        })
-        .unwrap_or_default();
+    let projects = slim_each(&data["values"], |p| {
+        pick(p, &["id", "key", "name", "projectTypeKey", "style"])
+    });
     Ok(json!({"total": data["total"], "isLast": data["isLast"], "projects": projects}))
 }
 
@@ -507,25 +501,18 @@ fn search_users(client: &Client, args: &Value) -> Result<Value, String> {
         "/rest/api/3/user/search?query={}&maxResults={max}",
         encode(text(args, "query")?)
     ))?;
-    let users: Vec<Value> = data
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|u| {
-                    pick(
-                        u,
-                        &[
-                            "accountId",
-                            "displayName",
-                            "emailAddress",
-                            "active",
-                            "accountType",
-                        ],
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let users = slim_each(&data, |u| {
+        pick(
+            u,
+            &[
+                "accountId",
+                "displayName",
+                "emailAddress",
+                "active",
+                "accountType",
+            ],
+        )
+    });
     Ok(json!({"users": users}))
 }
 
@@ -548,35 +535,23 @@ fn add_worklog(client: &Client, args: &Value) -> Result<Value, String> {
 
 fn get_worklogs(client: &Client, args: &Value) -> Result<Value, String> {
     let data = client.get(&format!("{}/worklog", issue_path(args)?))?;
-    let worklogs: Vec<Value> = data["worklogs"]
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|w| {
-                    json!({
-                        "id": w["id"],
-                        "author": w["author"]["displayName"],
-                        "timeSpent": w["timeSpent"],
-                        "started": w["started"],
-                        "comment": adf_to_text(&w["comment"]),
-                    })
-                })
-                .collect()
+    let worklogs = slim_each(&data["worklogs"], |w| {
+        json!({
+            "id": w["id"],
+            "author": w["author"]["displayName"],
+            "timeSpent": w["timeSpent"],
+            "started": w["started"],
+            "comment": adf_to_text(&w["comment"]),
         })
-        .unwrap_or_default();
+    });
     Ok(json!({"total": data["total"], "worklogs": worklogs}))
 }
 
 fn list_link_types(client: &Client) -> Result<Value, String> {
     let data = client.get("/rest/api/3/issueLinkType")?;
-    let types: Vec<Value> = data["issueLinkTypes"]
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|t| pick(t, &["id", "name", "inward", "outward"]))
-                .collect()
-        })
-        .unwrap_or_default();
+    let types = slim_each(&data["issueLinkTypes"], |t| {
+        pick(t, &["id", "name", "inward", "outward"])
+    });
     Ok(json!({"link_types": types}))
 }
 
@@ -617,30 +592,18 @@ fn delete_link(client: &Client, args: &Value) -> Result<Value, String> {
 fn get_changelog(client: &Client, args: &Value) -> Result<Value, String> {
     let max = opt_u64(args, "max_results", 50);
     let data = client.get(&format!("{}/changelog?maxResults={max}", issue_path(args)?))?;
-    let entries: Vec<Value> = data["values"]
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|entry| {
-                    let items: Vec<Value> = entry["items"]
-                        .as_array()
-                        .map(|items| {
-                            items
-                                .iter()
-                                .map(|i| json!({"field": i["field"], "from": i["fromString"], "to": i["toString"]}))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    json!({
-                        "id": entry["id"],
-                        "created": entry["created"],
-                        "author": entry["author"]["displayName"],
-                        "items": items,
-                    })
-                })
-                .collect()
+    let entries = slim_each(&data["values"], |entry| {
+        let items = slim_each(
+            &entry["items"],
+            |i| json!({"field": i["field"], "from": i["fromString"], "to": i["toString"]}),
+        );
+        json!({
+            "id": entry["id"],
+            "created": entry["created"],
+            "author": entry["author"]["displayName"],
+            "items": items,
         })
-        .unwrap_or_default();
+    });
     Ok(json!({"total": data["total"], "isLast": data["isLast"], "changes": entries}))
 }
 
@@ -656,14 +619,9 @@ fn add_attachment(client: &Client, args: &Value) -> Result<Value, String> {
         filename,
         &bytes,
     )?;
-    let attachments: Vec<Value> = uploaded
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .map(|a| pick(a, &["id", "filename", "size", "mimeType"]))
-                .collect()
-        })
-        .unwrap_or_default();
+    let attachments = slim_each(&uploaded, |a| {
+        pick(a, &["id", "filename", "size", "mimeType"])
+    });
     Ok(json!({"attachments": attachments}))
 }
 
