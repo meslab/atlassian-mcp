@@ -3,12 +3,13 @@ mod config;
 mod confluence;
 mod jira;
 mod markdown;
+mod setup;
 mod tools;
 
 use client::Client;
 use config::Config;
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, IsTerminal, Write};
 
 fn handle(client: &Client, method: &str, params: &Value) -> Result<Value, (i64, String)> {
     match method {
@@ -45,6 +46,7 @@ Local MCP server for Jira and Confluence Cloud, speaking JSON-RPC over stdio.
 
 USAGE:
     atlassian-mcp                run the server on stdin/stdout (what an MCP harness starts)
+    atlassian-mcp --setup        create the config file interactively (needs a terminal)
     atlassian-mcp --list-tools   print the tool table as markdown and exit
     atlassian-mcp --version      print the version and exit
     atlassian-mcp --help         print this help and exit
@@ -74,8 +76,22 @@ Documentation: https://github.com/meslab/atlassian-mcp
     )
 }
 
+fn fail(message: &str) -> ! {
+    eprintln!("atlassian-mcp: {message}");
+    std::process::exit(1);
+}
+
 fn main() {
     match std::env::args().nth(1).as_deref() {
+        Some("--setup") => {
+            if !std::io::stdin().is_terminal() {
+                fail("--setup needs an interactive terminal");
+            }
+            match setup::run() {
+                Ok(_) => return,
+                Err(message) => fail(&message),
+            }
+        }
         Some("--list-tools") => {
             println!("{}", tools::markdown_table());
             return;
@@ -98,14 +114,13 @@ fn main() {
 
     let config = match Config::load() {
         Ok(config) => config,
-        Err(message) => {
-            eprintln!("atlassian-mcp: {message}");
-            eprintln!(
-                "expected {} with {{\"site\",\"email\",\"api_token\"}} or ATLASSIAN_SITE/EMAIL/API_TOKEN env vars",
-                config::config_path().display()
-            );
-            std::process::exit(1);
+        Err(_) if config::needs_setup() && std::io::stdin().is_terminal() => {
+            setup::run().unwrap_or_else(|message| fail(&message))
         }
+        Err(_) if config::needs_setup() => fail(
+            "no configuration found: run `atlassian-mcp --setup` in a terminal, or set ATLASSIAN_SITE/EMAIL/API_TOKEN",
+        ),
+        Err(message) => fail(&message),
     };
     let client = Client::new(&config);
     let mut stdout = std::io::stdout().lock();
@@ -144,6 +159,7 @@ mod tests {
     fn help_documents_every_flag_and_setting() {
         let help = help_text();
         for expected in [
+            "--setup",
             "--list-tools",
             "--version",
             "--help",
