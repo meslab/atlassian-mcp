@@ -94,6 +94,7 @@ The server sends short `instructions` on `initialize` (see `tools::INSTRUCTIONS`
 | `confluence_get_children` | List the direct child pages of a page | `id` |
 | `confluence_create_page` | Create a page in a space, optionally under a parent page | `space_id`, `title`, `body` |
 | `confluence_update_page` | Update a page's title and/or body; the version number is bumped automatically and omitted fields keep their current value | `id` |
+| `confluence_move_page` | Move a page under a new parent page, in the same space or another one: the page's space is set to the parent's space | `id`, `parent_id` |
 | `confluence_delete_page` | Move a page to the space trash (recoverable by a space admin until the trash is purged) | `id` |
 | `confluence_add_comment` | Add a footer comment to a page | `page_id`, `body` |
 | `confluence_get_comments` | List footer comments on a page (bodies in storage format) | `page_id` |
@@ -110,7 +111,8 @@ The table is generated: `cargo run -q -- --list-tools`. A unit test fails when i
 - **Bounded JQL.** Jira rejects unbounded queries; include `project = X` or a date restriction.
 - **Search lag.** Newly written issues appear in `jira_search` after a few seconds and pages in `confluence_search` after a few minutes. Verify writes with `jira_get_issue` or `confluence_get_page`.
 - **Link direction.** `jira_link_issues` reads "`from_key` <outward wording> `to_key`": for `Blocks`, `from_key` blocks `to_key`.
-- **Concurrent Confluence edits.** `confluence_update_page` re-reads the page and retries on a `409`, so it is last-write-wins.
+- **Concurrent Confluence edits.** `confluence_update_page` and `confluence_move_page` re-read the page and retry on a `409`, so they are last-write-wins.
+- **Moving pages.** `confluence_move_page` sets `parentId` with the v2 `PUT /pages/{id}` endpoint when the target parent is in the page's space. Across spaces it uses the v1 `PUT /wiki/rest/api/content/{id}` endpoint with a `space.key` and `ancestors`: the v2 endpoint ignores a space change, and v2 rejects a cross-space parent. Verified on maprium.atlassian.net: a published page and a draft each moved from the AWS space to a personal space and kept their status and version. Permissions and attachments after a cross-space move are not verified.
 - **Output is trimmed.** Avatar URLs, `self` links and similar noise are removed from Jira responses.
 
 ## Development
