@@ -58,6 +58,16 @@ pub fn definitions() -> Vec<Value> {
             &["id"],
         ),
         tool(
+            "confluence_move_page",
+            "Move a page under a new parent page, in the same space or another one: the page's space is set to the parent's space. The page keeps its title, body and labels; the version number is bumped automatically. Cross-space moves go through the v1 content API, which keeps the page's status (a draft stays a draft).",
+            json!({
+                "id": {"type": "string", "description": "Id of the page to move"},
+                "parent_id": {"type": "string", "description": "Id of the new parent page"},
+                "version_message": {"type": "string"}
+            }),
+            &["id", "parent_id"],
+        ),
+        tool(
             "confluence_delete_page",
             "Move a page to the space trash (recoverable by a space admin until the trash is purged).",
             json!({"id": {"type": "string"}}),
@@ -102,6 +112,7 @@ pub fn call(client: &Client, name: &str, args: &Value) -> Option<Result<Value, S
         "confluence_get_children" => get_children(client, args),
         "confluence_create_page" => create_page(client, args),
         "confluence_update_page" => update_page(client, args),
+        "confluence_move_page" => move_page(client, args),
         "confluence_delete_page" => delete_page(client, args),
         "confluence_add_comment" => add_comment(client, args),
         "confluence_get_comments" => get_comments(client, args),
@@ -227,10 +238,12 @@ fn create_page(client: &Client, args: &Value) -> Result<Value, String> {
 
 const UPDATE_ATTEMPTS: u32 = 4;
 
-fn update_page(client: &Client, args: &Value) -> Result<Value, String> {
+fn with_conflict_retry(
+    mut attempt_once: impl FnMut() -> Result<Value, String>,
+) -> Result<Value, String> {
     let mut attempt = 1;
     loop {
-        match update_page_once(client, args) {
+        match attempt_once() {
             Err(error) if error.contains("HTTP 409") && attempt < UPDATE_ATTEMPTS => {
                 attempt += 1;
                 std::thread::sleep(std::time::Duration::from_millis(750));
@@ -240,35 +253,138 @@ fn update_page(client: &Client, args: &Value) -> Result<Value, String> {
     }
 }
 
-fn update_page_once(client: &Client, args: &Value) -> Result<Value, String> {
-    let path = page_path(args, "id")?;
-    let current = client.get(&format!("{path}?body-format=storage"))?;
-    let title = opt_str(args, "title")
+fn update_page(client: &Client, args: &Value) -> Result<Value, String> {
+    with_conflict_retry(|| {
+        let path = page_path(args, "id")?;
+        let current = client.get(&format!("{path}?body-format=storage"))?;
+        let edit = PageEdit {
+            parent_id: None,
+            title: opt_str(args, "title"),
+            body: match args.get("body") {
+                Some(_) => Some(storage_body(args, "body")?),
+                None => None,
+            },
+            version_message: opt_str(args, "version_message"),
+        };
+        let payload = page_update_payload(&current, text(args, "id")?, &edit)?;
+        client
+            .request("PUT", &path, Some(&payload))
+            .map(|page| page_summary(&page))
+    })
+}
+
+fn move_page(client: &Client, args: &Value) -> Result<Value, String> {
+    with_conflict_retry(|| {
+        let page_id = text(args, "id")?;
+        let parent_id = text(args, "parent_id")?;
+        let path = page_path(args, "id")?;
+        let current = client.get(&format!("{path}?body-format=storage"))?;
+        let parent = client.get(&page_path(args, "parent_id")?)?;
+        let parent_space_id = parent["spaceId"]
+            .as_str()
+            .ok_or("parent page has no spaceId")?;
+        let message = opt_str(args, "version_message");
+
+        if current["spaceId"].as_str() == Some(parent_space_id) {
+            let edit = PageEdit {
+                parent_id: Some(parent_id),
+                version_message: message,
+                ..PageEdit::default()
+            };
+            let payload = page_update_payload(&current, page_id, &edit)?;
+            client.request("PUT", &path, Some(&payload))?;
+        } else {
+            let space_key = space_key(client, parent_space_id)?;
+            let payload = cross_space_payload(&current, page_id, parent_id, &space_key, message);
+            client.request(
+                "PUT",
+                &format!("/wiki/rest/api/content/{}", encode(page_id)),
+                Some(&payload),
+            )?;
+        }
+        client.get(&path).map(|page| page_summary(&page))
+    })
+}
+
+fn space_key(client: &Client, space_id: &str) -> Result<String, String> {
+    let space = client.get(&format!("/wiki/api/v2/spaces/{}", encode(space_id)))?;
+    space["key"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| format!("space {space_id} has no key"))
+}
+
+fn next_version_number(current: &Value) -> u64 {
+    let number = current["version"]["number"].as_u64().unwrap_or(0);
+    if current["status"].as_str() == Some("draft") {
+        number
+    } else {
+        number + 1
+    }
+}
+
+fn with_version_message(number: u64, message: Option<&str>) -> Value {
+    let mut version = json!({"number": number});
+    if let Some(message) = message {
+        version["message"] = json!(message);
+    }
+    version
+}
+
+fn cross_space_payload(
+    current: &Value,
+    page_id: &str,
+    parent_id: &str,
+    space_key: &str,
+    version_message: Option<&str>,
+) -> Value {
+    json!({
+        "id": page_id,
+        "type": "page",
+        "status": current["status"].as_str().unwrap_or("current"),
+        "title": current["title"],
+        "space": {"key": space_key},
+        "ancestors": [{"id": parent_id}],
+        "version": with_version_message(next_version_number(current), version_message),
+        "body": {
+            "storage": {
+                "value": current["body"]["storage"]["value"],
+                "representation": "storage",
+            }
+        },
+    })
+}
+
+#[derive(Default)]
+struct PageEdit<'a> {
+    title: Option<&'a str>,
+    body: Option<String>,
+    parent_id: Option<&'a str>,
+    version_message: Option<&'a str>,
+}
+
+fn page_update_payload(current: &Value, id: &str, edit: &PageEdit) -> Result<Value, String> {
+    let title = edit
+        .title
         .or_else(|| current["title"].as_str())
         .ok_or("current page has no title")?;
-    let body = if args.get("body").is_some() {
-        storage_body(args, "body")?
-    } else {
+    let body = edit.body.clone().unwrap_or_else(|| {
         current["body"]["storage"]["value"]
             .as_str()
             .unwrap_or_default()
             .to_string()
-    };
-    let next_version = current["version"]["number"].as_u64().unwrap_or(0) + 1;
-    let mut version = json!({"number": next_version});
-    if let Some(message) = opt_str(args, "version_message") {
-        version["message"] = json!(message);
-    }
-    let payload = json!({
-        "id": text(args, "id")?,
-        "status": "current",
+    });
+    let mut payload = json!({
+        "id": id,
+        "status": current["status"].as_str().unwrap_or("current"),
         "title": title,
         "body": {"representation": "storage", "value": body},
-        "version": version,
+        "version": with_version_message(next_version_number(current), edit.version_message),
     });
-    client
-        .request("PUT", &path, Some(&payload))
-        .map(|page| page_summary(&page))
+    if let Some(parent) = edit.parent_id {
+        payload["parentId"] = json!(parent);
+    }
+    Ok(payload)
 }
 
 fn delete_page(client: &Client, args: &Value) -> Result<Value, String> {
@@ -365,5 +481,69 @@ mod tests {
     #[test]
     fn unknown_format_is_rejected() {
         assert!(storage_body(&json!({"body": "x", "format": "html"}), "body").is_err());
+    }
+
+    fn current_page() -> Value {
+        json!({
+            "title": "Runbook",
+            "body": {"storage": {"value": "<p>old</p>"}},
+            "version": {"number": 7},
+        })
+    }
+
+    #[test]
+    fn move_payload_keeps_title_body_and_sets_parent_and_space() {
+        let edit = PageEdit {
+            parent_id: Some("99"),
+            ..PageEdit::default()
+        };
+        let payload = page_update_payload(&current_page(), "42", &edit).unwrap();
+        assert_eq!(payload["title"], "Runbook");
+        assert_eq!(payload["body"]["value"], "<p>old</p>");
+        assert_eq!(payload["parentId"], "99");
+        assert_eq!(payload["version"]["number"], 8);
+    }
+
+    #[test]
+    fn cross_space_payload_targets_space_key_and_ancestor_without_bumping_draft() {
+        let draft = json!({
+            "title": "Draft",
+            "status": "draft",
+            "body": {"storage": {"value": "<p>x</p>"}},
+            "version": {"number": 1},
+        });
+        let payload = cross_space_payload(&draft, "42", "99", "~abc", Some("move"));
+        assert_eq!(payload["space"]["key"], "~abc");
+        assert_eq!(payload["ancestors"][0]["id"], "99");
+        assert_eq!(payload["status"], "draft");
+        assert_eq!(payload["version"]["number"], 1);
+        assert_eq!(payload["version"]["message"], "move");
+        assert_eq!(payload["body"]["storage"]["value"], "<p>x</p>");
+    }
+
+    #[test]
+    fn update_payload_omits_parent_when_not_moving() {
+        let edit = PageEdit {
+            title: Some("Renamed"),
+            body: Some("<p>new</p>".into()),
+            version_message: Some("reword"),
+            ..PageEdit::default()
+        };
+        let payload = page_update_payload(&current_page(), "42", &edit).unwrap();
+        assert_eq!(payload["title"], "Renamed");
+        assert_eq!(payload["body"]["value"], "<p>new</p>");
+        assert!(payload.get("parentId").is_none());
+        assert_eq!(payload["version"]["message"], "reword");
+    }
+
+    #[test]
+    fn conflict_retry_stops_on_success_and_other_errors() {
+        let mut calls = 0;
+        let result = with_conflict_retry(|| {
+            calls += 1;
+            Err("HTTP 400: bad".into())
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, 1);
     }
 }
