@@ -1,5 +1,7 @@
 # atlassian-mcp
 
+[![Latest release](https://img.shields.io/github/v/release/meslab/atlassian-mcp)](https://github.com/meslab/atlassian-mcp/releases/latest)
+
 A local [MCP](https://modelcontextprotocol.io) server for Jira and Confluence Cloud. It calls the Atlassian REST APIs directly with an API token stored on your machine; nothing is proxied through a third party.
 
 ## Install
@@ -11,10 +13,11 @@ brew install meslab/tap/atlassian-mcp
 atlassian-mcp --version
 ```
 
-From source, at the tag you want (`v0.1.0` is the latest release; the releases carry source archives only):
+From source, at the [latest release tag](https://github.com/meslab/atlassian-mcp/releases/latest) (the releases carry source archives only):
 
 ```bash
-git clone --branch v0.1.0 --depth 1 https://github.com/meslab/atlassian-mcp
+TAG=$(curl -fsSL https://api.github.com/repos/meslab/atlassian-mcp/releases/latest | jq -er .tag_name)
+git clone --branch "$TAG" --depth 1 https://github.com/meslab/atlassian-mcp
 cargo install --locked --path atlassian-mcp
 ```
 
