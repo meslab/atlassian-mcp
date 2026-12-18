@@ -33,6 +33,7 @@
   <h1>atlassian-mcp</h1>
   <p class="lead">A local <a href="https://modelcontextprotocol.io">MCP</a> server for Jira and Confluence Cloud. It calls the Atlassian REST APIs directly with an API token stored on your machine; nothing is proxied through a third party.</p>
   <p class="badges">
+    <a href="https://github.com/meslab/atlassian-mcp/releases/latest"><img src="https://img.shields.io/github/v/release/meslab/atlassian-mcp" alt="Latest release" style="vertical-align: middle;"></a>
     <a href="https://github.com/meslab/atlassian-mcp">Source</a>
     <a href="https://github.com/meslab/atlassian-mcp/releases">Releases</a>
     <a href="https://github.com/meslab/atlassian-mcp/blob/main/LICENSE">MIT license</a>
@@ -42,8 +43,9 @@
   <p>Homebrew. macOS arm64 and Linux x86_64 get a prebuilt bottle; other platforms build from source and need <code>rust</code>.</p>
 <pre><code>brew install meslab/tap/atlassian-mcp
 atlassian-mcp --version</code></pre>
-  <p>From source, at the latest release (<code>v0.1.0</code>; the releases carry source archives only):</p>
-<pre><code>git clone --branch v0.1.0 --depth 1 https://github.com/meslab/atlassian-mcp
+  <p>From source, at the <a href="https://github.com/meslab/atlassian-mcp/releases/latest">latest release tag</a> (the releases carry source archives only):</p>
+<pre><code>TAG=$(curl -fsSL https://api.github.com/repos/meslab/atlassian-mcp/releases/latest | jq -er .tag_name)
+git clone --branch "$TAG" --depth 1 https://github.com/meslab/atlassian-mcp
 cargo install --locked --path atlassian-mcp</code></pre>
 
   <h2>Quick start</h2>
@@ -76,7 +78,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a
   <p>If a harness cannot find the command on its <code>PATH</code>, use the absolute path from <code>command -v atlassian-mcp</code>. Restart the harness after registering.</p>
 
   <h2>Tools</h2>
-  <p>32 tools: 20 for Jira, 11 for Confluence, and one raw escape hatch.</p>
+  <p>33 tools: 20 for Jira, 12 for Confluence, and one raw escape hatch.</p>
   <table>
     <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
     <tbody>
@@ -106,6 +108,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a
       <tr><td><code>confluence_get_children</code></td><td>List the direct child pages of a page</td></tr>
       <tr><td><code>confluence_create_page</code></td><td>Create a page in a space, optionally under a parent</td></tr>
       <tr><td><code>confluence_update_page</code></td><td>Update a page's title and/or body</td></tr>
+      <tr><td><code>confluence_move_page</code></td><td>Move a page under a new parent, in the same space or another</td></tr>
       <tr><td><code>confluence_delete_page</code></td><td>Move a page to the space trash</td></tr>
       <tr><td><code>confluence_add_comment</code></td><td>Add a footer comment to a page</td></tr>
       <tr><td><code>confluence_get_comments</code></td><td>List footer comments on a page</td></tr>
@@ -122,6 +125,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a
     <li><strong>Search lag.</strong> New Jira issues appear in search after seconds, Confluence pages after minutes. Verify writes with a direct get.</li>
     <li><strong>Link direction.</strong> <code>jira_link_issues</code> reads "from_key &lt;outward wording&gt; to_key".</li>
     <li><strong>Concurrent Confluence edits.</strong> <code>confluence_update_page</code> retries on <code>409</code>, so it is last-write-wins.</li>
+    <li><strong>Moving pages.</strong> <code>confluence_move_page</code> uses the v2 pages endpoint within a space and the v1 content endpoint with a space key and ancestors across spaces, which v2 rejects.</li>
     <li><strong>Trimmed output.</strong> Avatar URLs, <code>self</code> links and similar noise are removed from Jira responses.</li>
   </ul>
 
