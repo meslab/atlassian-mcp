@@ -1,6 +1,7 @@
 # atlassian-mcp
 
 [![Latest release](https://img.shields.io/github/v/release/meslab/atlassian-mcp)](https://github.com/meslab/atlassian-mcp/releases/latest)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/meslab/atlassian-mcp)
 
 A local [MCP](https://modelcontextprotocol.io) server for Jira and Confluence Cloud. It calls the Atlassian REST APIs directly with an API token stored on your machine; nothing is proxied through a third party.
 
