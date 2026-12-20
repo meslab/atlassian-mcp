@@ -97,8 +97,8 @@ The server sends short `instructions` on `initialize` (see `tools::INSTRUCTIONS`
 | `confluence_get_page` | Get a Confluence page (storage format body) by id | `id` |
 | `confluence_get_children` | List the direct child pages of a page | `id` |
 | `confluence_create_page` | Create a page in a space, optionally under a parent page | `space_id`, `title`, `body` |
-| `confluence_update_page` | Update a page's title and/or body; the version number is bumped automatically and omitted fields keep their current value | `id` |
-| `confluence_move_page` | Move a page under a new parent page, in the same space or another one: the page's space is set to the parent's space | `id`, `parent_id` |
+| `confluence_update_page` | Update a page's title and/or body; omitted fields keep their value and the version is bumped | `id` |
+| `confluence_move_page` | Move a page under a new parent, in the same space or another (the page takes the parent's space) | `id`, `parent_id` |
 | `confluence_delete_page` | Move a page to the space trash (recoverable by a space admin until the trash is purged) | `id` |
 | `confluence_add_comment` | Add a footer comment to a page | `page_id`, `body` |
 | `confluence_get_comments` | List footer comments on a page (bodies in storage format) | `page_id` |

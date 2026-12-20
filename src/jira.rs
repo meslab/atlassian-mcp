@@ -4,7 +4,8 @@ use crate::tools::{opt_str, opt_u64, string_list, strip_noise, text, tool};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const MARKDOWN_NOTE: &str = "Markdown subset supported: headings, bold, italic, inline code, links, bullet and numbered lists, quotes, fenced code, rules.";
+const MARKDOWN_NOTE: &str =
+    "Markdown: headings, bold, italic, code, links, lists, quotes, fenced code, rules.";
 
 pub fn definitions() -> Vec<Value> {
     vec![
