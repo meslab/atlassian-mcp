@@ -3,7 +3,8 @@ use crate::markdown::to_storage;
 use crate::tools::{opt_str, opt_u64, string_list, text, tool};
 use serde_json::{Value, json};
 
-const BODY_NOTE: &str = "body is markdown by default (headings, bold, italic, inline code, links, lists, quotes, fenced code, rules); pass format \"storage\" to send raw Confluence storage-format XHTML instead (needed for macros).";
+const BODY_NOTE: &str =
+    "Markdown by default; format \"storage\" sends raw storage XHTML (needed for macros).";
 
 pub fn definitions() -> Vec<Value> {
     vec![
@@ -46,7 +47,7 @@ pub fn definitions() -> Vec<Value> {
         tool(
             "confluence_update_page",
             &format!(
-                "Update a page's title and/or body; the version number is bumped automatically and omitted fields keep their current value. {BODY_NOTE}"
+                "Update a page's title and/or body; omitted fields keep their value and the version is bumped. {BODY_NOTE}"
             ),
             json!({
                 "id": {"type": "string"},
@@ -59,7 +60,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         tool(
             "confluence_move_page",
-            "Move a page under a new parent page, in the same space or another one: the page's space is set to the parent's space. The page keeps its title, body and labels; the version number is bumped automatically. Cross-space moves go through the v1 content API, which keeps the page's status (a draft stays a draft).",
+            "Move a page under a new parent, in the same space or another (the page takes the parent's space). Keeps title, body, labels and status; bumps the version. Cross-space moves use the v1 API.",
             json!({
                 "id": {"type": "string", "description": "Id of the page to move"},
                 "parent_id": {"type": "string", "description": "Id of the new parent page"},
