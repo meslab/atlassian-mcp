@@ -59,11 +59,14 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a
   | atlassian-mcp</code></pre>
   <p>Create the token at <a href="https://id.atlassian.com/manage-profile/security/api-tokens">id.atlassian.com</a>. Use a classic (unscoped) token: scoped tokens must go through the <code>api.atlassian.com</code> gateway, which this server does not use.</p>
 
+  <p>Or run <code>atlassian-mcp --setup</code> in a terminal. It prompts for the site, email and token, checks the token against <code>/rest/api/3/myself</code>, and saves it to the macOS Keychain when available, otherwise to the config file with mode 600.</p>
+
   <h2>Configuration</h2>
   <table>
     <thead><tr><th>Source</th><th>Details</th></tr></thead>
     <tbody>
-      <tr><td><code>~/.config/atlassian-mcp/config.json</code></td><td><code>{"site", "email", "api_token"}</code>. The server refuses to start if the file is readable by group or others.</td></tr>
+      <tr><td><code>~/.config/atlassian-mcp/config.json</code></td><td><code>{"site", "email", "api_token"}</code>. <code>api_token</code> may be omitted when the token is in the keychain. The server refuses to start if the file is readable by group or others.</td></tr>
+      <tr><td>macOS Keychain (service <code>atlassian-mcp</code>, account <code>&lt;email&gt;@&lt;site&gt;</code>)</td><td>Written by <code>--setup</code>. Used when the config file has no <code>api_token</code>. Other platforms have no keychain support.</td></tr>
       <tr><td><code>ATLASSIAN_MCP_CONFIG</code></td><td>Path to an alternative config file.</td></tr>
       <tr><td><code>ATLASSIAN_SITE</code>, <code>ATLASSIAN_EMAIL</code>, <code>ATLASSIAN_API_TOKEN</code></td><td>Override the file when all three are set.</td></tr>
     </tbody>
@@ -93,7 +96,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a
       <tr><td><code>jira_edit_comment</code></td><td>Replace the body of an existing comment</td></tr>
       <tr><td><code>jira_delete_comment</code></td><td>Delete a comment</td></tr>
       <tr><td><code>jira_list_projects</code></td><td>List Jira projects visible to the token</td></tr>
-      <tr><td><code>jira_get_create_meta</code></td><td>List issue types, or the fields of one issue type</td></tr>
+      <tr><td><code>jira_get_create_meta</code></td><td>List a project's issue types, or the fields of one issue type</td></tr>
       <tr><td><code>jira_search_users</code></td><td>Find users by name or email fragment</td></tr>
       <tr><td><code>jira_add_worklog</code></td><td>Log time on an issue</td></tr>
       <tr><td><code>jira_get_worklogs</code></td><td>List worklogs on an issue</td></tr>
@@ -124,7 +127,8 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a
     <li><strong>Bounded JQL.</strong> Jira rejects unbounded queries; include <code>project = X</code> or a date restriction.</li>
     <li><strong>Search lag.</strong> New Jira issues appear in search after seconds, Confluence pages after minutes. Verify writes with a direct get.</li>
     <li><strong>Link direction.</strong> <code>jira_link_issues</code> reads "from_key &lt;outward wording&gt; to_key".</li>
-    <li><strong>Concurrent Confluence edits.</strong> <code>confluence_update_page</code> retries on <code>409</code>, so it is last-write-wins.</li>
+    <li><strong>Paging.</strong> <code>jira_search</code> returns a <code>next_page_token</code> when more results exist; pass it back to fetch the next page.</li>
+    <li><strong>Concurrent Confluence edits.</strong> <code>confluence_update_page</code> and <code>confluence_move_page</code> re-read the page and retry on <code>409</code> up to four attempts in total. The last successful write wins; there is no merge.</li>
     <li><strong>Moving pages.</strong> <code>confluence_move_page</code> uses the v2 pages endpoint within a space and the v1 content endpoint with a space key and ancestors across spaces, which v2 rejects.</li>
     <li><strong>Trimmed output.</strong> Avatar URLs, <code>self</code> links and similar noise are removed from Jira responses.</li>
   </ul>

@@ -10,7 +10,9 @@ Local MCP server (Rust, stdio, JSON-RPC) for Jira and Confluence Cloud. See `REA
 | `src/tools.rs` | tool registry, shared argument helpers, `INSTRUCTIONS` sent on `initialize` |
 | `src/jira.rs`, `src/confluence.rs` | tool definitions and implementations, one function per tool |
 | `src/client.rs` | HTTP client: Basic auth, path validation, 401 config reload, multipart upload |
-| `src/config.rs` | credentials file and env overrides |
+| `src/config.rs` | credentials file, env overrides, keychain fallback for the token |
+| `src/keychain.rs` | macOS Keychain storage for the API token (no-op elsewhere) |
+| `src/setup.rs` | interactive `--setup`: prompts, verifies the token, saves it |
 | `src/markdown.rs` | markdown to ADF (Jira) and storage XHTML (Confluence); ADF to text |
 
 ## Adding or changing a tool

@@ -37,13 +37,16 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"a
   | atlassian-mcp
 ```
 
+Or run `atlassian-mcp --setup` in a terminal. It prompts for the site, email and token, checks the token against `/rest/api/3/myself`, and saves it: to the macOS Keychain when available, otherwise to the config file with mode 600.
+
 Create the token at <https://id.atlassian.com/manage-profile/security/api-tokens>. Use a classic (unscoped) token: scoped tokens must go through the `api.atlassian.com` gateway, which this server does not use.
 
 ## Configuration
 
 | Source | Details |
 |---|---|
-| `~/.config/atlassian-mcp/config.json` | `{"site", "email", "api_token"}`. The server refuses to start if the file is readable by group or others. |
+| `~/.config/atlassian-mcp/config.json` | `{"site", "email", "api_token"}`. `api_token` may be omitted when the token is in the keychain. The server refuses to start if the file is readable by group or others. |
+| macOS Keychain (service `atlassian-mcp`, account `<email>@<site>`) | Written by `--setup`. Used when the config file has no `api_token`. Other platforms have no keychain support and need the token in the file. |
 | `ATLASSIAN_MCP_CONFIG` | Path to an alternative config file. |
 | `ATLASSIAN_SITE`, `ATLASSIAN_EMAIL`, `ATLASSIAN_API_TOKEN` | Override the file when all three are set. |
 
@@ -88,12 +91,12 @@ The server sends short `instructions` on `initialize` (see `tools::INSTRUCTIONS`
 | `jira_add_worklog` | Log time on an issue | `key`, `time_spent` |
 | `jira_get_worklogs` | List worklogs on an issue | `key` |
 | `jira_list_link_types` | List issue link types (name plus inward/outward wording) | - |
-| `jira_link_issues` | Link two issues so that "from_key <outward wording> to_key" holds, using the link type's outward wording from jira_list_link_types (e.g | `link_type`, `from_key`, `to_key` |
+| `jira_link_issues` | Link two issues so that "from_key <outward wording> to_key" holds, using the link type's outward wording from jira_list_link_types (e.g. Blocks: from_key blocks to_key; Duplicate: from_key duplicates to_key) | `link_type`, `from_key`, `to_key` |
 | `jira_delete_link` | Delete an issue link by id (ids are listed in an issue's issuelinks field) | `link_id` |
 | `jira_get_changelog` | Show the change history of an issue (who changed which field from what to what) | `key` |
 | `jira_add_attachment` | Attach a local file to an issue | `key`, `path` |
 | `confluence_list_spaces` | List Confluence spaces (id, key, name, type) | - |
-| `confluence_search` | Search Confluence with CQL (e.g | `cql` |
+| `confluence_search` | Search Confluence with CQL (e.g. type = page AND space = "KEY" AND title ~ "x") | `cql` |
 | `confluence_get_page` | Get a Confluence page (storage format body) by id | `id` |
 | `confluence_get_children` | List the direct child pages of a page | `id` |
 | `confluence_create_page` | Create a page in a space, optionally under a parent page | `space_id`, `title`, `body` |
@@ -104,7 +107,7 @@ The server sends short `instructions` on `initialize` (see `tools::INSTRUCTIONS`
 | `confluence_get_comments` | List footer comments on a page (bodies in storage format) | `page_id` |
 | `confluence_add_labels` | Add labels to a page | `id`, `labels` |
 | `confluence_get_labels` | List the labels on a page | `id` |
-| `atlassian_request` | Raw call to any Atlassian REST path on the configured site (e.g | `method`, `path` |
+| `atlassian_request` | Raw call to any Atlassian REST path on the configured site (e.g. /rest/api/3/myself, /wiki/api/v2/spaces) | `method`, `path` |
 <!-- tools:end -->
 
 The table is generated: `cargo run -q -- --list-tools`. A unit test fails when it is stale.
@@ -114,8 +117,9 @@ The table is generated: `cargo run -q -- --list-tools`. A unit test fails when i
 - **Markdown input.** Jira descriptions and comments and Confluence page bodies take markdown: headings, bold, italic, inline code, links, bullet and numbered lists, quotes, fenced code, rules. Tables and nested lists are not supported. Confluence also accepts `format: "storage"` for raw XHTML (needed for macros such as `toc`).
 - **Bounded JQL.** Jira rejects unbounded queries; include `project = X` or a date restriction.
 - **Search lag.** Newly written issues appear in `jira_search` after a few seconds and pages in `confluence_search` after a few minutes. Verify writes with `jira_get_issue` or `confluence_get_page`.
+- **Paging.** `jira_search` returns a `next_page_token` when more results exist; pass it back as `next_page_token` to fetch the next page.
 - **Link direction.** `jira_link_issues` reads "`from_key` <outward wording> `to_key`": for `Blocks`, `from_key` blocks `to_key`.
-- **Concurrent Confluence edits.** `confluence_update_page` and `confluence_move_page` re-read the page and retry on a `409`, so they are last-write-wins.
+- **Concurrent Confluence edits.** `confluence_update_page` and `confluence_move_page` re-read the page and retry on a `409` up to four attempts in total, with a 750 ms pause between them. The last successful write wins; there is no merge.
 - **Moving pages.** `confluence_move_page` sets `parentId` with the v2 `PUT /pages/{id}` endpoint when the target parent is in the page's space. Across spaces it uses the v1 `PUT /wiki/rest/api/content/{id}` endpoint with a `space.key` and `ancestors`: the v2 endpoint ignores a space change, and v2 rejects a cross-space parent. Verified on maprium.atlassian.net: a published page and a draft each moved from the AWS space to a personal space and kept their status and version. Permissions and attachments after a cross-space move are not verified.
 - **Output is trimmed.** Avatar URLs, `self` links and similar noise are removed from Jira responses.
 
