@@ -29,9 +29,21 @@ Jira and Confluence Cloud through a local API token; every tool acts as the toke
 - Credentials come from ~/.config/atlassian-mcp/config.json; a 401 re-reads it once, so a rotated token needs no restart.";
 
 fn first_sentence(description: &str) -> &str {
-    description
-        .find(". ")
-        .map_or(description.trim_end_matches('.'), |end| &description[..end])
+    let mut search_from = 0;
+    while let Some(offset) = description[search_from..].find(". ") {
+        let end = search_from + offset;
+        if !ends_with_abbreviation(&description[..end]) {
+            return &description[..end];
+        }
+        search_from = end + 2;
+    }
+    description.trim_end_matches('.')
+}
+
+fn ends_with_abbreviation(text: &str) -> bool {
+    ["e.g", "i.e"]
+        .iter()
+        .any(|abbreviation| text.ends_with(abbreviation))
 }
 
 pub fn markdown_table() -> String {
@@ -130,6 +142,18 @@ pub fn call(client: &Client, name: &str, args: &Value) -> Result<Value, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_sentence_keeps_abbreviations_inside_the_sentence() {
+        let description =
+            "Search it (e.g. project = OPS); unbounded queries are rejected. Newly created.";
+        assert_eq!(
+            first_sentence(description),
+            "Search it (e.g. project = OPS); unbounded queries are rejected"
+        );
+        assert_eq!(first_sentence("Plain one. Second."), "Plain one");
+        assert_eq!(first_sentence("No period."), "No period");
+    }
 
     #[test]
     fn strips_noise_recursively() {
